@@ -94,5 +94,13 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: API types are up to date
+        run: |
+          npm run api:types
+          if ! git diff --exit-code src/api/generated || [ -n "$(git status --porcelain src/api/generated)" ]; then
+            echo "::error::web/src/api/generated is stale. Run 'npm run api:types' in web/ and commit the result."
+            exit 1
+          fi
+
       - name: Build
         run: npm run build
