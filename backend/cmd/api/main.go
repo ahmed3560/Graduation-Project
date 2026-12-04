@@ -10,13 +10,15 @@ import (
 	"syscall"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/ahmed3560/Graduation-Project/backend/internal/config"
+	"github.com/ahmed3560/Graduation-Project/backend/internal/db"
+	"github.com/ahmed3560/Graduation-Project/backend/internal/httpx"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger) // packages that log through slog's default (httpx.WriteJSON) use this logger too
 
 	if err := run(logger); err != nil {
 		logger.Error("api exited with error", "err", err)
@@ -30,21 +32,23 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	r := chi.NewRouter()
-	r.Use(middleware.Recoverer) // turns a panic in a handler into a 500 instead of crashing the process
-	r.Get("/healthz", healthz)
+	// ctx is cancelled on Ctrl+C (SIGINT) or on SIGTERM, which Docker sends on stop.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.New(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Server.Port,
-		Handler:      r,
+		Handler:      newRouter(logger, pool),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
-
-	// ctx is cancelled on Ctrl+C (SIGINT) or on SIGTERM, which Docker sends on stop.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -77,8 +81,24 @@ func run(logger *slog.Logger) error {
 	return nil
 }
 
-func healthz(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
+// newRouter builds the API's handler. The access log sits outside Recover, so a
+// panic is logged with the 500 that was actually sent.
+func newRouter(logger *slog.Logger, database pinger) http.Handler {
+	r := chi.NewRouter()
+	r.Use(
+		httpx.RequestID,
+		httpx.AccessLog(logger),
+		httpx.Recover(logger),
+		httpx.BodyLimit(httpx.MaxBodyBytes),
+	)
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "route not found")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+	})
+
+	r.Get("/healthz", healthz)
+	r.Get("/readyz", readyz(database, logger))
+	return r
 }
