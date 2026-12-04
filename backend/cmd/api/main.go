@@ -44,7 +44,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Server.Port,
-		Handler:      newRouter(logger, pool),
+		Handler:      newRouter(logger, pool, cfg.CORS.AllowedOrigins),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,
 		IdleTimeout:  cfg.Server.IdleTimeout,
@@ -81,12 +81,14 @@ func run(logger *slog.Logger) error {
 	return nil
 }
 
-// newRouter builds the API's handler. The access log sits outside Recover, so a
-// panic is logged with the 500 that was actually sent.
-func newRouter(logger *slog.Logger, database pinger) http.Handler {
+// newRouter builds the API's handler. CORS sits right after RequestID so a
+// preflight is answered before routing. The access log sits outside Recover, so
+// a panic is logged with the 500 that was actually sent.
+func newRouter(logger *slog.Logger, database pinger, corsOrigins []string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(
 		httpx.RequestID,
+		httpx.CORS(corsOrigins),
 		httpx.AccessLog(logger),
 		httpx.Recover(logger),
 		httpx.BodyLimit(httpx.MaxBodyBytes),

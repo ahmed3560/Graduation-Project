@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -33,6 +35,12 @@ type Config struct {
 		MaxConnLifetime time.Duration
 	}
 
+	CORS struct {
+		// AllowedOrigins are the browser origins allowed to call the API, such as
+		// http://localhost:5173. "*" allows every origin and is refused in production.
+		AllowedOrigins []string
+	}
+
 	Auth struct {
 		JWTSecret       string
 		AccessTokenTTL  time.Duration
@@ -58,6 +66,8 @@ func Load() (Config, error) {
 	cfg.DB.MaxConns = int32(l.intRange("DB_MAX_CONNS", 25, 1, 1000))
 	cfg.DB.MinConns = int32(l.intRange("DB_MIN_CONNS", 5, 0, 1000))
 	cfg.DB.MaxConnLifetime = l.duration("DB_MAX_CONN_LIFETIME", 30*time.Minute)
+
+	cfg.CORS.AllowedOrigins = l.origins("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 
 	cfg.Auth.JWTSecret = l.required("JWT_SECRET")
 	cfg.Auth.AccessTokenTTL = l.duration("JWT_ACCESS_TTL", 15*time.Minute)
@@ -87,6 +97,9 @@ func (c Config) validate() []error {
 	if c.DB.MinConns > c.DB.MaxConns {
 		errs = append(errs, fmt.Errorf("DB_MIN_CONNS (%d) must not exceed DB_MAX_CONNS (%d)", c.DB.MinConns, c.DB.MaxConns))
 	}
+	if c.Env == EnvProduction && slices.Contains(c.CORS.AllowedOrigins, "*") {
+		errs = append(errs, errors.New(`CORS_ALLOWED_ORIGINS must not contain "*" in production; list the exact origins`))
+	}
 	if c.Auth.RefreshTokenTTL <= c.Auth.AccessTokenTTL {
 		errs = append(errs, errors.New("JWT_REFRESH_TTL must be longer than JWT_ACCESS_TTL"))
 	}
@@ -97,8 +110,8 @@ func (c Config) validate() []error {
 // Note: %#v and json.Marshal bypass this method, so don't log the struct that way.
 func (c Config) String() string {
 	return fmt.Sprintf(
-		"Config{Env:%s Port:%s DBURL:%s DBMaxConns:%d DBMinConns:%d JWTSecret:[REDACTED] AccessTokenTTL:%s RefreshTokenTTL:%s}",
-		c.Env, c.Server.Port, redactURL(c.DB.URL), c.DB.MaxConns, c.DB.MinConns,
+		"Config{Env:%s Port:%s DBURL:%s DBMaxConns:%d DBMinConns:%d CORSAllowedOrigins:%v JWTSecret:[REDACTED] AccessTokenTTL:%s RefreshTokenTTL:%s}",
+		c.Env, c.Server.Port, redactURL(c.DB.URL), c.DB.MaxConns, c.DB.MinConns, c.CORS.AllowedOrigins,
 		c.Auth.AccessTokenTTL, c.Auth.RefreshTokenTTL,
 	)
 }
@@ -171,4 +184,36 @@ func (l *loader) duration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
+}
+
+// origins parses a comma-separated list of browser origins. Each entry must be
+// "*" or scheme://host[:port] with an http or https scheme and nothing after it:
+// no path (not even a trailing "/"), query, fragment or user info, because a
+// browser's Origin header never has them and such an entry would never match.
+func (l *loader) origins(key, fallback string) []string {
+	raw := l.str(key, fallback)
+	var out []string
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "*" {
+			out = append(out, entry)
+			continue
+		}
+		u, err := url.Parse(entry)
+		if entry == "" || err != nil ||
+			(u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Hostname() == "" ||
+			u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || strings.HasSuffix(entry, "?") || strings.HasSuffix(entry, "#") {
+			l.fail("%s entries must be origins like https://example.com or http://localhost:5173, got %q", key, entry)
+			continue
+		}
+		if p := u.Port(); p != "" {
+			if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+				l.fail("%s entry %q has an invalid port", key, entry)
+				continue
+			}
+		}
+		// Browsers send scheme and host in lower case.
+		out = append(out, strings.ToLower(entry))
+	}
+	return out
 }

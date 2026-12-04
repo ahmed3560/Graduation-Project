@@ -54,7 +54,7 @@ func TestHealthz_AlwaysOK(t *testing.T) {
 		"database down": &fakeDB{err: errors.New("connection refused")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rec, body := get(t, newRouter(discard, database), "/healthz")
+			rec, body := get(t, newRouter(discard, database, nil), "/healthz")
 			if rec.Code != http.StatusOK || body["status"] != "ok" {
 				t.Errorf("got %d %v, want 200 status ok", rec.Code, body)
 			}
@@ -64,7 +64,7 @@ func TestHealthz_AlwaysOK(t *testing.T) {
 
 func TestReadyz_DatabaseUp(t *testing.T) {
 	database := &fakeDB{}
-	rec, body := get(t, newRouter(discard, database), "/readyz")
+	rec, body := get(t, newRouter(discard, database, nil), "/readyz")
 
 	if rec.Code != http.StatusOK || body["status"] != "ok" {
 		t.Errorf("got %d %v, want 200 status ok", rec.Code, body)
@@ -78,7 +78,7 @@ func TestReadyz_DatabaseUp(t *testing.T) {
 }
 
 func TestReadyz_DatabaseDown(t *testing.T) {
-	rec, body := get(t, newRouter(discard, &fakeDB{err: context.DeadlineExceeded}), "/readyz")
+	rec, body := get(t, newRouter(discard, &fakeDB{err: context.DeadlineExceeded}, nil), "/readyz")
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
@@ -98,7 +98,7 @@ func TestReadyz_RealPoolUnreachable(t *testing.T) {
 	defer pool.Close()
 
 	start := time.Now()
-	rec, body := get(t, newRouter(discard, pool), "/readyz")
+	rec, body := get(t, newRouter(discard, pool, nil), "/readyz")
 
 	if rec.Code != http.StatusServiceUnavailable || errorCodeOf(body) != "db_unavailable" {
 		t.Errorf("got %d %v, want 503 db_unavailable", rec.Code, body)
@@ -121,7 +121,7 @@ func TestReadyz_RealDatabase(t *testing.T) {
 	}
 	defer pool.Close()
 
-	router := newRouter(discard, pool)
+	router := newRouter(discard, pool, nil)
 	if rec, body := get(t, router, "/readyz"); rec.Code != http.StatusOK {
 		t.Errorf("/readyz = %d %v, want 200", rec.Code, body)
 	}
@@ -137,7 +137,7 @@ func TestReadyz_RealDatabase(t *testing.T) {
 }
 
 func TestRouter_RequestIDAndJSONErrors(t *testing.T) {
-	router := newRouter(discard, &fakeDB{})
+	router := newRouter(discard, &fakeDB{}, nil)
 
 	rec, body := get(t, router, "/no-such-route")
 	if rec.Code != http.StatusNotFound || errorCodeOf(body) != "not_found" {
@@ -153,5 +153,27 @@ func TestRouter_RequestIDAndJSONErrors(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &body405)
 	if rec.Code != http.StatusMethodNotAllowed || errorCodeOf(body405) != "method_not_allowed" {
 		t.Errorf("wrong method: got %d %s, want 405 method_not_allowed", rec.Code, rec.Body.String())
+	}
+}
+
+// TestRouter_CORSPreflightIsAnsweredBeforeRouting checks that CORS is mounted in
+// front of chi: without it, OPTIONS /healthz would get chi's 405.
+func TestRouter_CORSPreflightIsAnsweredBeforeRouting(t *testing.T) {
+	router := newRouter(discard, &fakeDB{}, []string{"http://localhost:5173"})
+
+	r := httptest.NewRequest(http.MethodOptions, "/healthz", nil)
+	r.Header.Set("Origin", "http://localhost:5173")
+	r.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("status = %d, want 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
+		t.Errorf("Allow-Origin = %q", got)
+	}
+	if rec.Header().Get("X-Request-ID") == "" {
+		t.Error("preflight has no X-Request-ID")
 	}
 }

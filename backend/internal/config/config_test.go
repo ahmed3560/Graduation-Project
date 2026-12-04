@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,7 @@ var allKeys = []string{
 	"SERVER_READ_TIMEOUT", "SERVER_WRITE_TIMEOUT", "SERVER_IDLE_TIMEOUT", "SERVER_SHUTDOWN_TIMEOUT",
 	"DATABASE_URL", "DB_MAX_CONNS", "DB_MIN_CONNS", "DB_MAX_CONN_LIFETIME",
 	"JWT_SECRET", "JWT_ACCESS_TTL", "JWT_REFRESH_TTL",
+	"CORS_ALLOWED_ORIGINS",
 }
 
 // setValid clears every variable, then sets the minimum valid configuration.
@@ -76,6 +78,7 @@ func TestLoad_InvalidValuesReturnErrors(t *testing.T) {
 		{"min conns above max", "DB_MIN_CONNS", "30", "DB_MIN_CONNS"},
 		{"refresh not longer than access", "JWT_REFRESH_TTL", "10m", "JWT_REFRESH_TTL"},
 		{"unknown environment", "APP_ENV", "prod", "APP_ENV"},
+		{"cors origin with path", "CORS_ALLOWED_ORIGINS", "http://localhost:5173/app", "CORS_ALLOWED_ORIGINS"},
 	}
 
 	for _, tc := range cases {
@@ -112,4 +115,67 @@ func TestConfigString_RedactsSecrets(t *testing.T) {
 	if !strings.Contains(s, "REDACTED") {
 		t.Errorf("String() shows no redaction marker: %s", s)
 	}
+}
+func TestLoad_CORSAllowedOrigins(t *testing.T) {
+	t.Run("defaults to the Vite dev server", func(t *testing.T) {
+		setValid(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if want := []string{"http://localhost:5173"}; !slices.Equal(cfg.CORS.AllowedOrigins, want) {
+			t.Errorf("AllowedOrigins = %v, want %v", cfg.CORS.AllowedOrigins, want)
+		}
+	})
+
+	t.Run("parses a list, trims spaces, lowercases", func(t *testing.T) {
+		setValid(t)
+		t.Setenv("CORS_ALLOWED_ORIGINS", " https://App.Example.com , http://127.0.0.1:4173,http://[::1]:5173")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		want := []string{"https://app.example.com", "http://127.0.0.1:4173", "http://[::1]:5173"}
+		if !slices.Equal(cfg.CORS.AllowedOrigins, want) {
+			t.Errorf("AllowedOrigins = %v, want %v", cfg.CORS.AllowedOrigins, want)
+		}
+	})
+
+	for _, bad := range []string{
+		"localhost:5173",            // no scheme
+		"ftp://example.com",         // not http(s)
+		"http://localhost:5173/",    // trailing slash
+		"https://example.com?x=1",   // query
+		"https://example.com#top",   // fragment
+		"https://user@example.com",  // user info
+		"http://localhost:99999",    // port out of range
+		"http://",                   // no host
+		"http://localhost:5173,,",   // empty entry
+		"http://a.com http://b.com", // space instead of comma
+	} {
+		t.Run("rejects "+bad, func(t *testing.T) {
+			setValid(t)
+			t.Setenv("CORS_ALLOWED_ORIGINS", bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "CORS_ALLOWED_ORIGINS") {
+				t.Errorf("err = %v, want a CORS_ALLOWED_ORIGINS error", err)
+			}
+		})
+	}
+
+	t.Run("wildcard is allowed outside production", func(t *testing.T) {
+		setValid(t)
+		t.Setenv("CORS_ALLOWED_ORIGINS", "*")
+		if _, err := Load(); err != nil {
+			t.Errorf("Load() error = %v", err)
+		}
+	})
+
+	t.Run("wildcard is refused in production", func(t *testing.T) {
+		setValid(t)
+		t.Setenv("APP_ENV", EnvProduction)
+		t.Setenv("CORS_ALLOWED_ORIGINS", "https://app.example.com,*")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), `must not contain "*" in production`) {
+			t.Errorf("err = %v, want the production wildcard error", err)
+		}
+	})
 }
