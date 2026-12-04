@@ -1,0 +1,72 @@
+# Local development stack: a database, the migrations, the API and the worker.
+#
+#   cp backend/.env.example backend/.env
+#   docker compose up --build        (or: cd backend && make up)
+#
+# Order of start-up: postgres is healthy -> migrate runs once -> api and worker start.
+
+# Settings shared by every Go service. They override backend/.env, because inside
+# Docker the database host is "postgres" (the service name), not "localhost".
+x-backend-env: &backend-env
+  DATABASE_URL: postgres://app:app@postgres:5432/app?sslmode=disable
+  PORT: "8080"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      # Throwaway credentials for local development only. Production uses real secrets.
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      # Only reachable from your own computer. Change the left number if 5432 is taken.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    command: ["./migrate", "up"]
+    env_file: ./backend/.env
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment: *backend-env
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    build: ./backend
+    command: ["./worker"]
+    env_file: ./backend/.env
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

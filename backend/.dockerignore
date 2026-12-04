@@ -1,0 +1,9 @@
+# Keep secrets and build leftovers out of the Docker build.
+.env
+.env.*
+!.env.example
+bin/
+*.test
+*.out
+coverage.out
+.git
