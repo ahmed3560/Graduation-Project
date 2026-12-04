@@ -61,6 +61,20 @@ jobs:
           go build -o bin/worker ./cmd/worker
           go build -o bin/migrate ./cmd/migrate
 
+  api-spec:
+    name: API spec (lint)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Lint OpenAPI
+        run: npx --yes @redocly/cli@2.87.0 lint backend/api/openapi.yaml
+
   web:
     name: Web (build)
     runs-on: ubuntu-latest

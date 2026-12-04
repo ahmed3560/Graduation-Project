@@ -1,4 +1,4 @@
-.PHONY: build test run up down migrate-up migrate-down migrate-version
+.PHONY: build test run up down migrate-up migrate-down migrate-version api-lint
 
 build:
 	go build -o bin/api ./cmd/api && go build -o bin/worker ./cmd/worker && go build -o bin/migrate ./cmd/migrate
@@ -25,3 +25,7 @@ migrate-down:
 
 migrate-version:
 	go run ./cmd/migrate version
+
+# Lints the OpenAPI spec with the same pinned Redocly version as CI.
+api-lint:
+	npx --yes @redocly/cli@2.87.0 lint api/openapi.yaml
