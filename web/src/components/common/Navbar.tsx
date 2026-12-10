@@ -28,8 +28,12 @@ export default function Navbar({ onSearch }: Props) {
             Home
           </NavLink>
         </li>
-        <li><a href="/#about">About</a></li>
-        <li><a href="/#contact">Contact</a></li>
+        <li>
+          <NavLink to="/about" end className={({ isActive }) => (isActive ? 'active' : '')}>
+            About
+          </NavLink>
+        </li>
+        <li><Link to="/about#contact">Contact</Link></li>
       </ul>
       <form className="search" role="search" onSubmit={handleSubmit}>
         <input

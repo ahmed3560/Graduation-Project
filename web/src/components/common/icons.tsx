@@ -80,3 +80,21 @@ export const ITEM_ICONS = {
   box: BoxIcon,
   shield: ShieldIcon,
 } as const;
+
+export function FactoryIcon(props: IconProps) {
+  return (
+    <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V10l6 4V10l6 4V6h3v15z"/><path d="M3 21h18"/><path d="M8 17h2M13 17h2"/></svg>
+  );
+}
+
+export function StoreIcon(props: IconProps) {
+  return (
+    <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg>
+  );
+}
+
+export function UsersIcon(props: IconProps) {
+  return (
+    <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6"/><path d="M18 14.8c2 .6 3.1 2.3 3.5 5.2"/></svg>
+  );
+}
