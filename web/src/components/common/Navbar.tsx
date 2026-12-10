@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import logo from '../../assets/logo.png';
 import { useCart } from '../../hooks/useCart';
+import { useAuth } from '../../hooks/useAuth';
 import { CartIcon, SearchIcon } from './icons';
 
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
 export default function Navbar({ onSearch }: Props) {
   const [q, setQ] = useState('');
   const { count } = useCart();
+  const { user, signOut } = useAuth();
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -48,8 +50,17 @@ export default function Navbar({ onSearch }: Props) {
         </button>
       </form>
       <div className="actions">
-        <Link className="btn btn-ghost" to="/signin">Sign in</Link>
-        <Link className="btn btn-solid" to="/signup">Create account</Link>
+        {user ? (
+          <>
+            <span>Hi, {user.name}</span>
+            <button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button>
+          </>
+        ) : (
+          <>
+            <Link className="btn btn-ghost" to="/signin">Sign in</Link>
+            <Link className="btn btn-solid" to="/signup">Create account</Link>
+          </>
+        )}
         <Link className="cart" to="/cart" aria-label="Shopping cart">
           <CartIcon />
           <span className="badge" id="badge">{count}</span>

@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout';
+import RequireAuth from './RequireAuth';
 import HomePage from '../routes/HomePage';
 import AboutPage from '../features/about/AboutPage';
 import SignInPage from '../features/auth/SignInPage';
@@ -15,7 +16,11 @@ export const router = createBrowserRouter([
       { path: '/', element: <HomePage /> },
       { path: '/about', element: <AboutPage /> },
       { path: '/cart', element: <CartPage /> },
-      { path: '/checkout', element: <CheckoutPage /> },
+      // Pages that need a signed-in user
+      {
+        element: <RequireAuth />,
+        children: [{ path: '/checkout', element: <CheckoutPage /> }],
+      },
     ],
   },
   // Pages without the navbar

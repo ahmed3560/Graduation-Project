@@ -1,22 +1,37 @@
 import { FormEvent, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EMAIL_RE } from '../../lib/format';
+import { useAuth } from '../../hooks/useAuth';
 
 export default function SignInPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [note, setNote] = useState('');
+  const [note] = useState('');
+
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const from = (location.state as { from?: string } | null)?.from ?? '/';
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const emailOk = EMAIL_RE.test(email.trim());
-    const passOk = password.length >= 6;
+    const passOk = password.length >= 8;
     setEmailError(emailOk ? '' : 'Enter a valid email address.');
-    setPasswordError(passOk ? '' : 'Password must be at least 6 characters.');
-    // Demo only: there is no server yet, so nothing is really checked
-    setNote(emailOk && passOk ? `Signed in (demo) as ${email.trim()}` : '');
+    setPasswordError(passOk ? '' : 'Password must be at least 8 characters.');
+    if (!emailOk || !passOk) return;
+
+    const cleanEmail = email.trim();
+    signIn({
+      id: 'demo-user',
+      name: cleanEmail.split('@')[0],
+      email: cleanEmail,
+      role: 'shop',
+    });
+    navigate(from, { replace: true });
   }
 
   return (
