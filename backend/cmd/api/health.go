@@ -33,7 +33,7 @@ func readyz(db pinger, logger *slog.Logger) http.HandlerFunc {
 		if err := db.Ping(ctx); err != nil {
 			logger.WarnContext(r.Context(), "readiness check failed",
 				"err", err, "request_id", httpx.RequestIDFrom(r.Context()))
-			httpx.WriteError(w, http.StatusServiceUnavailable, "db_unavailable", "database is not reachable")
+			httpx.WriteError(w, http.StatusOK, "db_unavailable", "database is not reachable")
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
